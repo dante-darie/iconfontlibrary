@@ -208,4 +208,38 @@ describe('FontExporter', () => {
       expect(ts).toContain('export const iconMap = {\n} as const;');
     });
   });
+
+  describe('escaping', () => {
+    it('should write valid JavaScript escapes for code points below U+1000 and above U+FFFF', () => {
+      new FontExporter({ familyName: 'Example', unicodeMap: { astral: 0x1f600, low: 0x41 } }).exportToDirectory(outputDir);
+
+      const { iconMap } = require(path.join(outputDir, 'Example.cjs'));
+
+      expect(iconMap).toEqual({ astral: '\u{1f600}', low: 'A' });
+    });
+
+    it('should keep names with quotes intact in JavaScript and JSON output', () => {
+      new FontExporter({ familyName: 'Example', unicodeMap: { "it's": 0xe000 } }).exportToDirectory(outputDir);
+
+      const { iconNames } = require(path.join(outputDir, 'Example.cjs'));
+      const json = JSON.parse(fs.readFileSync(path.join(outputDir, 'Example.json'), 'utf-8'));
+
+      expect(iconNames).toEqual(["it's"]);
+      expect(json).toEqual([{ name: "it's", unicode: 'e000' }]);
+    });
+
+    it('should escape names that are not valid CSS identifiers', () => {
+      const css = exportAndRead('Example', { '4k': 0xe000, 'arrow.left': 0xe001 }, 'Example.css');
+
+      expect(css).toContain('.Example.\\34 k::before {');
+      expect(css).toContain('.Example.arrow\\.left::before {');
+    });
+
+    it('should escape a digit after a leading hyphen and a lone hyphen', () => {
+      const css = exportAndRead('Example', { '-': 0xe000, '-2x': 0xe001 }, 'Example.css');
+
+      expect(css).toContain('.Example.\\-::before {');
+      expect(css).toContain('.Example.-\\32 x::before {');
+    });
+  });
 });

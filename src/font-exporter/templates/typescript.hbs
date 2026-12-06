@@ -1,8 +1,8 @@
-export const iconNames = [{{#each entries}}'{{name}}'{{#unless @last}}, {{/unless}}{{/each}}] as const;
+export const iconNames = [{{#each entries}}'{{{jsName}}}'{{#unless @last}}, {{/unless}}{{/each}}] as const;
 
 export const iconMap = {
 {{#each entries}}
-  '{{name}}': '\u{{unicode}}',
+  '{{{jsName}}}': '{{{jsUnicode}}}',
 {{/each}}
 } as const;
 

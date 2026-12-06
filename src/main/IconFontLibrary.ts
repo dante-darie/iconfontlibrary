@@ -8,7 +8,7 @@ import type { ISvgNormalizerOptions, ISvgNormalizerResult } from '@svg-normalize
 import { SvgOpentypeTransformer } from '@svg-opentype-transformer';
 import type { IGlyphDefinition, IFontOptions } from '@svg-opentype-transformer';
 import { FontExporter } from '@font-exporter';
-import { CatchErrorDecorator } from 'error-handler';
+import { CatchErrorDecorator } from '@error-handler';
 import type { IIconFontLibraryOptions, IIconFontLibraryResult } from './IconFontLibrary.types';
 
 interface ICacheEntry {
@@ -35,6 +35,7 @@ export class IconFontLibrary {
     const svgFiles = this.loadSvgFiles();
 
     this.validateSvgFilesExist(svgFiles);
+    this.validateUniqueFileNames(svgFiles);
 
     const sortedFiles = this.sortFilesByName(svgFiles);
     const unicodeMap = this.assignUnicodes(sortedFiles);
@@ -185,6 +186,20 @@ export class IconFontLibrary {
   private validateSvgFilesExist(svgFiles: ISvgLoaderResult[]): void {
     if (svgFiles.length === 0) {
       throw new Error('ICON_FONT_NO_SVGS: No SVG files found in the specified directories');
+    }
+  }
+
+  private validateUniqueFileNames(svgFiles: ISvgLoaderResult[]): void {
+    const pathsByName = new Map<string, string[]>();
+
+    for (const file of svgFiles) {
+      pathsByName.set(file.fileName, [...(pathsByName.get(file.fileName) ?? []), file.filePath]);
+    }
+
+    for (const [name, paths] of pathsByName) {
+      if (paths.length > 1) {
+        throw new Error(`ICON_FONT_DUPLICATE_NAME: Several SVG files would become the glyph "${name}": ${paths.join(', ')}`);
+      }
     }
   }
 }

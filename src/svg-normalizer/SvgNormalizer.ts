@@ -1,5 +1,4 @@
-import { Calculator, CubicBezierCurve, Line, Point, QuadraticBezierCurve, Vector } from 'geometric-library';
-import type { ISvgShape, TStandardFigure } from '@svg-parser';
+import { Point, type ISvgShape, type ISvgViewBox, type TStandardFigure } from '@svg-parser';
 import type { ISvgNormalizerOptions, ISvgNormalizerResult } from './SvgNormalizer.types';
 import { SvgWindingCorrector } from '@svg-winding-corrector';
 
@@ -21,16 +20,16 @@ export class SvgNormalizer {
     const windingCorrector = new SvgWindingCorrector();
     const deduplicatedShapes = windingCorrector.correct(shapes);
 
-    const boundingBox = this.computeAggregateBoundingBox(deduplicatedShapes);
-    const svgWidth = Calculator.sub(boundingBox.xMax, boundingBox.xMin).valueOf();
-    const svgHeight = Calculator.sub(boundingBox.yMax, boundingBox.yMin).valueOf();
+    const boundingBox = options.viewBox ? this.viewBoxToBoundingBox(options.viewBox) : this.computeAggregateBoundingBox(deduplicatedShapes);
+    const svgWidth = boundingBox.xMax - boundingBox.xMin;
+    const svgHeight = boundingBox.yMax - boundingBox.yMin;
 
     if (!svgWidth || !svgHeight) {
       throw new Error('SVG_NORMALIZER_ZERO_DIMENSION: Bounding box has zero width or height.');
     }
 
-    const fontHeight = Calculator.sub(options.ascender, options.descender).valueOf();
-    const scaleFactor = Calculator.div(fontHeight, svgHeight).valueOf();
+    const fontHeight = options.ascender - options.descender;
+    const scaleFactor = fontHeight / svgHeight;
 
     const normalizedShapes = deduplicatedShapes.map((shape) => {
       const normalizedFigures = shape.figures.map((figure) => {
@@ -41,7 +40,7 @@ export class SvgNormalizer {
       return { figures: normalizedFigures, isClosed: shape.isClosed };
     });
 
-    const advanceWidth = Math.round(Calculator.mul(svgWidth, scaleFactor).valueOf());
+    const advanceWidth = Math.round(svgWidth * scaleFactor);
 
     return { advanceWidth, shapes: normalizedShapes };
   }
@@ -75,34 +74,22 @@ export class SvgNormalizer {
   }
 
   private roundFigure(figure: TStandardFigure): TStandardFigure {
-    const points = figure.values as { x: number; y: number }[];
-    const rounded = points.map((p) => new Point([this.roundCoordinate(p.x), this.roundCoordinate(p.y)]));
-
-    if (figure instanceof Line) {
-      return new Line(rounded as [Point, Point]);
-    }
-
-    if (figure instanceof CubicBezierCurve) {
-      return new CubicBezierCurve(rounded as [Point, Point, Point, Point]);
-    }
-
-    if (figure instanceof QuadraticBezierCurve) {
-      return new QuadraticBezierCurve(rounded as [Point, Point, Point]);
-    }
-
-    return figure;
+    return figure.withPoints(figure.values.map((p) => new Point([this.roundCoordinate(p.x), this.roundCoordinate(p.y)])));
   }
 
   private transformFigure(figure: TStandardFigure, scaleFactor: number, boundingBox: IAggregatedBoundingBox, options: ISvgNormalizerOptions): TStandardFigure {
-    const clonedFigure = figure.clone() as TStandardFigure;
+    const translateX = -(boundingBox.xMin * scaleFactor);
+    const translateY = options.descender + boundingBox.yMax * scaleFactor;
 
-    clonedFigure.scaleXY(scaleFactor, -scaleFactor);
+    return figure.transform((path) => path.scale(scaleFactor, -scaleFactor).translate(translateX, translateY));
+  }
 
-    const translateX = Calculator.neg(Calculator.mul(boundingBox.xMin, scaleFactor)).valueOf();
-    const translateY = Calculator.add(options.descender, Calculator.mul(boundingBox.yMax, scaleFactor)).valueOf();
-
-    clonedFigure.translate(new Vector([translateX, translateY]));
-
-    return clonedFigure;
+  private viewBoxToBoundingBox(viewBox: ISvgViewBox): IAggregatedBoundingBox {
+    return {
+      xMax: viewBox.minX + viewBox.width,
+      xMin: viewBox.minX,
+      yMax: viewBox.minY + viewBox.height,
+      yMin: viewBox.minY
+    };
   }
 }

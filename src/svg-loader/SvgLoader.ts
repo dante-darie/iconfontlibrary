@@ -1,10 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { ISvgLoaderOptions, ISvgLoaderResult } from './SvgLoader.types';
-import { CatchErrorDecorator, ErrorHandler } from 'error-handler';
+import { CatchErrorDecorator, ErrorHandler } from '@error-handler';
 
 export class SvgLoader {
-  private checkedEntries: Set<string> = new Set();
+  private readonly checkedEntries = new Set<string>();
   private readonly options: ISvgLoaderOptions;
 
   constructor(options: ISvgLoaderOptions) {
@@ -16,6 +16,8 @@ export class SvgLoader {
     const { options } = this;
     const { directoryPaths: paths, recursive = false } = options;
     const results: ISvgLoaderResult[] = [];
+
+    this.checkedEntries.clear();
 
     for (const path of paths) {
       if (!this.directoryExists(path)) {

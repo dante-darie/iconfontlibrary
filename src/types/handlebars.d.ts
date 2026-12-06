@@ -1,4 +1,6 @@
 declare module '*.hbs' {
-  const template: HandlebarsTemplateDelegate;
+  import type { TemplateDelegate } from 'handlebars';
+
+  const template: TemplateDelegate;
   export default template;
 }

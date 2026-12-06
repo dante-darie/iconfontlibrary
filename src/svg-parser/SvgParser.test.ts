@@ -1,4 +1,4 @@
-import { CubicBezierCurve, Line, QuadraticBezierCurve } from 'geometric-library';
+import { CubicBezierCurve, Line, QuadraticBezierCurve } from '@svg-parser';
 import { SvgParser } from './SvgParser';
 import type { ISvgShape, TStandardFigure } from './SvgParser.types';
 
@@ -572,12 +572,8 @@ describe('SvgParser', () => {
         width: 448
       });
 
-      expect(result.shapes.length).toBeGreaterThan(0);
-
-      result.shapes.forEach((shape) => {
-        expect(shape.isClosed).toBe(true);
-        expect(shape.figures.length).toBeGreaterThan(0);
-      });
+      expect(result.shapes.map((shape) => shape.figures.length)).toEqual([4, 5, 4, 13, 12]);
+      expect(result.shapes.every((shape) => shape.isClosed)).toBe(true);
     });
 
     it('should produce only standard figure types from complex SVG', () => {
@@ -1119,33 +1115,29 @@ describe('SvgParser', () => {
   });
 
   describe('transforms — multiple and ordering', () => {
-    it('should apply translate then scale in attribute order', () => {
+    it('should apply the right-most transform first, as SVG does', () => {
       const svg = '<svg><g transform="translate(10, 0) scale(2)"><line x1="0" y1="0" x2="5" y2="0"/></g></svg>';
       const result = parser.parse(svg);
 
-      // translate(10,0) first: (0,0)→(10,0), (5,0)→(15,0)
-      // then scale(2): (10,0)→(20,0), (15,0)→(30,0)
-      const start = getFirstFigureStartPoint(result.shapes[0]);
-      expect(start.x).toBeCloseTo(20);
-      expect(start.y).toBeCloseTo(0);
-
-      const end = getLineFigureEndPoint(result.shapes[0].figures[0]);
-      expect(end.x).toBeCloseTo(30);
-      expect(end.y).toBeCloseTo(0);
-    });
-
-    it('should apply scale then translate in attribute order (non-commutative)', () => {
-      const svg = '<svg><g transform="scale(2) translate(10, 0)"><line x1="0" y1="0" x2="5" y2="0"/></g></svg>';
-      const result = parser.parse(svg);
-
-      // scale(2) first: (0,0)→(0,0), (5,0)→(10,0)
-      // then translate(10,0): (0,0)→(10,0), (10,0)→(20,0)
       const start = getFirstFigureStartPoint(result.shapes[0]);
       expect(start.x).toBeCloseTo(10);
       expect(start.y).toBeCloseTo(0);
 
       const end = getLineFigureEndPoint(result.shapes[0].figures[0]);
       expect(end.x).toBeCloseTo(20);
+      expect(end.y).toBeCloseTo(0);
+    });
+
+    it('should apply translate before scale when translate is right-most (non-commutative)', () => {
+      const svg = '<svg><g transform="scale(2) translate(10, 0)"><line x1="0" y1="0" x2="5" y2="0"/></g></svg>';
+      const result = parser.parse(svg);
+
+      const start = getFirstFigureStartPoint(result.shapes[0]);
+      expect(start.x).toBeCloseTo(20);
+      expect(start.y).toBeCloseTo(0);
+
+      const end = getLineFigureEndPoint(result.shapes[0].figures[0]);
+      expect(end.x).toBeCloseTo(30);
       expect(end.y).toBeCloseTo(0);
     });
 
@@ -1165,10 +1157,8 @@ describe('SvgParser', () => {
 
       expect(result.shapes).toHaveLength(2);
 
-      // Inner line: [translate(100,0), scale(2)] applied in order
-      // (5,0) → translate → (105,0) → scale(2) → (210,0)
       const innerStart = getFirstFigureStartPoint(result.shapes[0]);
-      expect(innerStart.x).toBeCloseTo(210);
+      expect(innerStart.x).toBeCloseTo(110);
       expect(innerStart.y).toBeCloseTo(0);
 
       // Outer line: [translate(100,0)] only
@@ -1262,7 +1252,25 @@ describe('SvgParser', () => {
       const result = parser.parse('<svg><circle r="25"/></svg>');
 
       expect(result.shapes).toHaveLength(1);
-      expect(result.shapes[0].figures.length).toBeGreaterThan(0);
+      expect(result.shapes[0].figures).toHaveLength(4);
+
+      const points = result.shapes[0].figures.flatMap(getFigurePoints);
+      expect(Math.min(...points.map((p) => p.x))).toBeCloseTo(-25);
+      expect(Math.max(...points.map((p) => p.x))).toBeCloseTo(25);
+      expect(Math.min(...points.map((p) => p.y))).toBeCloseTo(-25);
+      expect(Math.max(...points.map((p) => p.y))).toBeCloseTo(25);
+    });
+
+    it('should fall back to the default when a numeric attribute is not a number', () => {
+      const result = parser.parse('<svg><circle cx="abc" cy="0" r="10"/></svg>');
+
+      const xs = result.shapes[0].figures.flatMap(getFigurePoints).map((p) => p.x);
+      expect(Math.min(...xs)).toBeCloseTo(-10);
+      expect(Math.max(...xs)).toBeCloseTo(10);
+    });
+
+    it('should ignore polygon and polyline elements without points', () => {
+      expect(parser.parse('<svg><polygon/><polyline/></svg>').shapes).toEqual([]);
     });
 
     it('should ignore circle with negative radius', () => {
@@ -1373,6 +1381,72 @@ describe('SvgParser', () => {
 
       // Path triangle is closed
       expect(result.shapes[2].isClosed).toBe(true);
+    });
+  });
+
+  describe('points attribute with an odd number of coordinates', () => {
+    it('should drop the incomplete last pair of a polygon', () => {
+      const result = parser.parse('<svg><polygon points="0 0 10 0 10 10 5"/></svg>');
+
+      expect(result.shapes[0].figures.map(getFigurePoints)).toEqual([
+        [
+          { x: 0, y: 0 },
+          { x: 10, y: 0 }
+        ],
+        [
+          { x: 10, y: 0 },
+          { x: 10, y: 10 }
+        ],
+        [
+          { x: 10, y: 10 },
+          { x: 0, y: 0 }
+        ]
+      ]);
+    });
+
+    it('should drop the incomplete last pair of a polyline', () => {
+      const result = parser.parse('<svg><polyline points="0 0 10 0 10"/></svg>');
+
+      expect(result.shapes[0].figures.map(getFigurePoints)).toEqual([
+        [
+          { x: 0, y: 0 },
+          { x: 10, y: 0 }
+        ]
+      ]);
+    });
+  });
+
+  describe('path syntax and transforms handled by svgpath', () => {
+    it('should parse compact arc flags the same as spaced ones', () => {
+      const compact = parser.parse('<svg><path d="M0 0a5 5 0 015 5z"/></svg>');
+      const spaced = parser.parse('<svg><path d="M0 0a5 5 0 0 1 5 5z"/></svg>');
+
+      expect(compact.shapes).toHaveLength(1);
+      expect(compact.shapes[0].figures.map(getFigurePoints)).toEqual(spaced.shapes[0].figures.map(getFigurePoints));
+    });
+
+    it('should apply a matrix transform', () => {
+      const result = parser.parse('<svg><line x1="1" y1="0" x2="1" y2="1" transform="matrix(2 0 0 2 5 5)"/></svg>');
+
+      const start = getFirstFigureStartPoint(result.shapes[0]);
+      expect(start.x).toBeCloseTo(7);
+      expect(start.y).toBeCloseTo(5);
+    });
+
+    it('should apply a skewX transform', () => {
+      const result = parser.parse('<svg><line x1="0" y1="10" x2="0" y2="20" transform="skewX(45)"/></svg>');
+
+      const start = getFirstFigureStartPoint(result.shapes[0]);
+      expect(start.x).toBeCloseTo(10);
+      expect(start.y).toBeCloseTo(10);
+    });
+
+    it("should apply an element's transform before its parent group's", () => {
+      const result = parser.parse('<svg><g transform="translate(10 0)"><line x1="1" y1="0" x2="1" y2="1" transform="scale(2)"/></g></svg>');
+
+      const start = getFirstFigureStartPoint(result.shapes[0]);
+      expect(start.x).toBeCloseTo(12);
+      expect(start.y).toBeCloseTo(0);
     });
   });
 });

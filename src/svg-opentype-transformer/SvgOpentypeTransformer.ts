@@ -1,8 +1,12 @@
-import opentype from 'opentype.js';
-import { CubicBezierCurve, Line, QuadraticBezierCurve } from 'geometric-library';
+import * as opentypeModule from 'opentype.js';
+import type * as opentype from 'opentype.js';
+import { CubicBezierCurve, Line, QuadraticBezierCurve } from '@svg-parser';
 import type { ISvgNormalizerResult } from '@svg-normalizer';
 import type { TStandardFigure } from '@svg-parser';
 import type { IGlyphDefinition, IFontOptions } from './SvgOpentypeTransformer.types';
+
+// opentype.js has no exports map: Node ESM gets the API on `default`, bundlers get named exports.
+const { Font, Glyph, Path } = (opentypeModule as typeof opentypeModule & { default?: typeof opentypeModule }).default ?? opentypeModule;
 
 interface ISubstitutionApi {
   addLigature(feature: string, rule: { by: number; sub: number[] }): void;
@@ -10,10 +14,10 @@ interface ISubstitutionApi {
 
 export class SvgOpentypeTransformer {
   public createFont(glyphs: opentype.Glyph[], definitions: IGlyphDefinition[], fontOptions: IFontOptions): opentype.Font {
-    const notdefGlyph = new opentype.Glyph({
+    const notdefGlyph = new Glyph({
       advanceWidth: 0,
       name: '.notdef',
-      path: new opentype.Path(),
+      path: new Path(),
       unicode: 0
     });
 
@@ -22,7 +26,7 @@ export class SvgOpentypeTransformer {
 
     const allGlyphs = [notdefGlyph, ...characterGlyphs, ...glyphs];
 
-    const font = new opentype.Font({
+    const font = new Font({
       ascender: fontOptions.ascender,
       descender: fontOptions.descender,
       familyName: fontOptions.familyName,
@@ -39,7 +43,7 @@ export class SvgOpentypeTransformer {
   public createGlyph(definition: IGlyphDefinition): opentype.Glyph {
     const path = this.createPath(definition.normalizedData);
 
-    return new opentype.Glyph({
+    return new Glyph({
       advanceWidth: definition.normalizedData.advanceWidth,
       name: definition.name,
       path,
@@ -48,7 +52,7 @@ export class SvgOpentypeTransformer {
   }
 
   public createPath(normalizedData: ISvgNormalizerResult): opentype.Path {
-    const path = new opentype.Path();
+    const path = new Path();
 
     for (const shape of normalizedData.shapes) {
       if (shape.figures.length === 0) {
@@ -106,7 +110,7 @@ export class SvgOpentypeTransformer {
       const characterGlyphIndices = [];
 
       for (const char of ligatureString) {
-        const charGlyphIndex = allGlyphs.findIndex((glyph) => characterGlyphs.includes(glyph) && glyph.unicode === char.charCodeAt(0));
+        const charGlyphIndex = allGlyphs.findIndex((glyph) => characterGlyphs.includes(glyph) && glyph.unicode === char.codePointAt(0));
 
         if (charGlyphIndex === -1) {
           break;
@@ -115,7 +119,7 @@ export class SvgOpentypeTransformer {
         characterGlyphIndices.push(charGlyphIndex);
       }
 
-      if (characterGlyphIndices.length === ligatureString.length) {
+      if (characterGlyphIndices.length === [...ligatureString].length) {
         substitutionApi.addLigature('liga', {
           by: iconGlyphIndex,
           sub: characterGlyphIndices
@@ -138,11 +142,11 @@ export class SvgOpentypeTransformer {
     const characterGlyphs: opentype.Glyph[] = [];
 
     for (const char of uniqueCharacters) {
-      const glyph = new opentype.Glyph({
+      const glyph = new Glyph({
         advanceWidth: 0,
         name: char,
-        path: new opentype.Path(),
-        unicode: char.charCodeAt(0)
+        path: new Path(),
+        unicode: char.codePointAt(0)
       });
       characterGlyphs.push(glyph);
     }

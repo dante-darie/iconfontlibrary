@@ -1,4 +1,5 @@
 import { createUnplugin } from 'unplugin';
+import type { UnpluginInstance } from 'unplugin';
 import { IconFontLibrary } from '@main';
 import type { IIconFontLibraryOptions } from '@main';
 
@@ -6,15 +7,16 @@ export type UnpluginIconFontOptions = IIconFontLibraryOptions;
 
 const DEBOUNCE_MS = 200;
 
-const plugins = createUnplugin((options: UnpluginIconFontOptions) => {
-  let library: IconFontLibrary;
+type TIconFontUnplugin = UnpluginInstance<UnpluginIconFontOptions, false>;
+
+const plugins: TIconFontUnplugin = createUnplugin<UnpluginIconFontOptions, false>((options) => {
+  const library = new IconFontLibrary(options);
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 
   return {
     name: 'unplugin-iconfontlibrary',
 
     buildStart() {
-      library = new IconFontLibrary(options);
       library.generateToFile();
     },
 
@@ -27,8 +29,8 @@ const plugins = createUnplugin((options: UnpluginIconFontOptions) => {
   };
 });
 
-export const unplugin = plugins;
-export const vitePlugin = plugins.vite;
-export const webpackPlugin = plugins.webpack;
-export const rollupPlugin = plugins.rollup;
-export const esbuildPlugin = plugins.esbuild;
+export const unplugin: TIconFontUnplugin = plugins;
+export const vitePlugin: TIconFontUnplugin['vite'] = plugins.vite;
+export const webpackPlugin: TIconFontUnplugin['webpack'] = plugins.webpack;
+export const rollupPlugin: TIconFontUnplugin['rollup'] = plugins.rollup;
+export const esbuildPlugin: TIconFontUnplugin['esbuild'] = plugins.esbuild;

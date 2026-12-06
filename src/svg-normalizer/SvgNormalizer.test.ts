@@ -1,6 +1,5 @@
-import { Line, Point, CubicBezierCurve } from 'geometric-library';
-import { SvgParser } from '@svg-parser';
-import type { ISvgShape } from '@svg-parser';
+import { Line, Point, CubicBezierCurve } from '@svg-parser';
+import { SvgParser, type ISvgShape } from '@svg-parser';
 import { SvgNormalizer } from './SvgNormalizer';
 import type { ISvgNormalizerOptions } from './SvgNormalizer.types';
 
@@ -189,7 +188,7 @@ describe('SvgNormalizer', () => {
       const parseResult = parser.parse(DRIBBLE_SVG);
       const result = normalizer.normalize(parseResult.shapes, DEFAULT_OPTIONS);
 
-      expect(result.shapes.length).toBeGreaterThan(0);
+      expect(result.shapes).toHaveLength(8);
 
       for (let s = 0; s < result.shapes.length; s++) {
         const shape = result.shapes[s];
@@ -223,12 +222,9 @@ describe('SvgNormalizer', () => {
       const parseResult = parser.parse(COMPLEX_MULTI_SUBPATH_SVG);
       const result = normalizer.normalize(parseResult.shapes, DEFAULT_OPTIONS);
 
-      expect(result.advanceWidth).toBeGreaterThan(0);
-      expect(result.shapes.length).toBeGreaterThan(0);
-
-      result.shapes.forEach((shape) => {
-        expect(shape.figures.length).toBeGreaterThan(0);
-      });
+      expect(result.advanceWidth).toBe(1000);
+      expect(result.shapes.map((shape) => shape.figures.length)).toEqual([4, 5, 4, 13, 12]);
+      expect(result.shapes.every((shape) => shape.isClosed)).toBe(true);
     });
 
     it('should produce shapes within ascender/descender bounds', () => {
@@ -343,6 +339,45 @@ describe('SvgNormalizer', () => {
       expect(Math.max(...xs)).toBeCloseTo(1000);
       expect(Math.min(...ys)).toBeCloseTo(-200);
       expect(Math.max(...ys)).toBeCloseTo(800);
+    });
+  });
+
+  describe('viewBox framing', () => {
+    const normalizeSvg = (svg: string) => {
+      const parsed = new SvgParser().parse(svg);
+
+      return normalizer.normalize(parsed.shapes, { ...DEFAULT_OPTIONS, viewBox: parsed.viewBox });
+    };
+
+    const getYExtent = (result: ReturnType<typeof normalizeSvg>) => {
+      const ys = result.shapes.flatMap((shape) => shape.figures.flatMap((figure) => (figure.values as { y: number }[]).map((point) => point.y)));
+
+      return { max: Math.max(...ys), min: Math.min(...ys) };
+    };
+
+    it('should scale the viewBox, not the icon extent, to the font height', () => {
+      const minus = normalizeSvg('<svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="2"/></svg>');
+
+      expect(minus.advanceWidth).toBe(1000);
+      expect(getYExtent(minus)).toEqual({ max: 342, min: 258 });
+    });
+
+    it('should keep the viewBox aspect ratio in the advance width', () => {
+      const wide = normalizeSvg('<svg viewBox="0 0 48 24"><rect x="0" y="0" width="10" height="10"/></svg>');
+
+      expect(wide.advanceWidth).toBe(2000);
+    });
+
+    it('should honour a viewBox origin other than 0 0', () => {
+      const shifted = normalizeSvg('<svg viewBox="100 100 24 24"><rect x="100" y="100" width="24" height="24"/></svg>');
+
+      expect(getYExtent(shifted)).toEqual({ max: 800, min: -200 });
+    });
+
+    it('should fall back to the icon extent when there is no viewBox', () => {
+      const minus = normalizeSvg('<svg><rect x="4" y="11" width="16" height="2"/></svg>');
+
+      expect(getYExtent(minus)).toEqual({ max: 800, min: -200 });
     });
   });
 });

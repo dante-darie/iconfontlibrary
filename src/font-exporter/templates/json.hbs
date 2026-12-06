@@ -1,5 +1,5 @@
 [
 {{#each entries}}
-  { "name": "{{name}}", "unicode": "{{unicode}}" }{{#unless @last}},{{/unless}}
+  { "name": {{{jsonName}}}, "unicode": "{{unicode}}" }{{#unless @last}},{{/unless}}
 {{/each}}
 ]

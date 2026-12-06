@@ -1,28 +1,8 @@
 import * as cheerio from 'cheerio';
 import type { Element } from 'domhandler';
-import { ArcCurve, Angle, CubicBezierCurve, Circle, Ellipse, Flag, Line, Magnitude, Point, Polygon, QuadraticBezierCurve, Vector } from 'geometric-library';
+import svgpath from 'svgpath';
+import { CubicBezierCurve, Line, Point, QuadraticBezierCurve, pathToFigures } from './SvgFigures';
 import type { ISvgParserResult, ISvgShape, ISvgViewBox, TStandardFigure } from './SvgParser.types';
-
-interface IPathParserState {
-  currentX: number;
-  currentY: number;
-  lastCommand: string | undefined;
-  lastControlX: number | undefined;
-  lastControlY: number | undefined;
-  subPathStartX: number;
-  subPathStartY: number;
-}
-
-interface IParsedTransform {
-  angle?: number;
-  centerX?: number;
-  centerY?: number;
-  scaleX?: number;
-  scaleY?: number;
-  translateX?: number;
-  translateY?: number;
-  type: 'translate' | 'scale' | 'rotate';
-}
 
 export class SvgParser {
   public parse(svgContent: string): ISvgParserResult {
@@ -32,90 +12,33 @@ export class SvgParser {
     const viewBox = this.parseViewBox(svgElement);
     const shapes: ISvgShape[] = [];
 
-    this.processChildren($, svgElement, shapes, []);
+    this.processChildren($, svgElement, shapes, '');
 
     return { shapes, viewBox };
   }
 
-  private applySingleTransform(figure: TStandardFigure, transform: IParsedTransform): TStandardFigure {
-    switch (transform.type) {
-      case 'translate': {
-        const translateX = transform.translateX ?? 0;
-        const translateY = transform.translateY ?? 0;
-        figure.translate(new Vector([translateX, translateY]));
-        return figure;
-      }
-      case 'scale': {
-        const scaleX = transform.scaleX ?? 1;
-        const scaleY = transform.scaleY ?? scaleX;
-        const about = transform.centerX !== undefined && transform.centerY !== undefined ? new Point([transform.centerX, transform.centerY]) : undefined;
-
-        if (scaleX === scaleY) {
-          figure.scale(scaleX, about);
-        } else {
-          figure.scaleXY(scaleX, scaleY, about);
-        }
-        return figure;
-      }
-      case 'rotate': {
-        const angleDegrees = transform.angle ?? 0;
-        const angle = new Angle(angleDegrees, 'degrees');
-        const about = transform.centerX !== undefined && transform.centerY !== undefined ? new Point([transform.centerX, transform.centerY]) : undefined;
-        figure.rotate(angle, about);
-        return figure;
-      }
-    }
-  }
-
-  private applyTransformsToFigures(figures: TStandardFigure[], transforms: IParsedTransform[]): TStandardFigure[] {
-    if (transforms.length === 0) {
+  private applyTransformsToFigures(figures: TStandardFigure[], transform: string): TStandardFigure[] {
+    if (!transform) {
       return figures;
     }
 
-    return figures.map((figure) => {
-      let transformedFigure = figure.clone() as TStandardFigure;
-
-      for (const transform of transforms) {
-        transformedFigure = this.applySingleTransform(transformedFigure, transform);
-      }
-
-      return transformedFigure;
-    });
+    return figures.map((figure) => figure.transform((path) => path.transform(transform)));
   }
 
   private createArcCurveFigures(startX: number, startY: number, rx: number, ry: number, xAxisRotation: number, largeArcFlag: number, sweepFlag: number, endX: number, endY: number): TStandardFigure[] {
-    const startPoint = new Point([startX, startY]);
-    const endPoint = new Point([endX, endY]);
-    const radiusX = new Magnitude(Math.abs(rx));
-    const radiusY = new Magnitude(Math.abs(ry));
-    const rotationAngle = new Angle(xAxisRotation, 'degrees');
-    const largeArc = new Flag(largeArcFlag === 1);
-    const sweep = new Flag(sweepFlag === 1);
+    const arcPath = svgpath(`M${startX} ${startY}A${Math.abs(rx)} ${Math.abs(ry)} ${xAxisRotation} ${largeArcFlag} ${sweepFlag} ${endX} ${endY}`);
 
-    const arcCurve = new ArcCurve([startPoint, radiusX, radiusY, rotationAngle, largeArc, sweep, endPoint]);
-    const cubicBezierCurves = arcCurve.toCubicBezierCurves();
-
-    return cubicBezierCurves;
+    return pathToFigures(arcPath.unarc());
   }
 
   private createCircleFigures(cx: number, cy: number, r: number): TStandardFigure[] {
-    const center = new Point([cx, cy]);
-    const radius = new Magnitude(r);
-    const circle = new Circle([center, radius]);
-    const cubicBezierCurves = circle.toCubicBezierCurves();
-
-    return cubicBezierCurves;
+    return this.createEllipseFigures(cx, cy, r, r);
   }
 
   private createEllipseFigures(cx: number, cy: number, rx: number, ry: number): TStandardFigure[] {
-    const center = new Point([cx, cy]);
-    const radiusX = new Magnitude(rx);
-    const radiusY = new Magnitude(ry);
-    const rotationAngle = new Angle(0, 'degrees');
-    const ellipse = new Ellipse([center, radiusX, radiusY, rotationAngle]);
-    const cubicBezierCurves = ellipse.toCubicBezierCurves();
+    const ellipsePath = svgpath(`M${cx + rx} ${cy}A${rx} ${ry} 0 0 1 ${cx} ${cy + ry}A${rx} ${ry} 0 0 1 ${cx - rx} ${cy}A${rx} ${ry} 0 0 1 ${cx} ${cy - ry}A${rx} ${ry} 0 0 1 ${cx + rx} ${cy}`);
 
-    return cubicBezierCurves;
+    return pathToFigures(ellipsePath.unarc());
   }
 
   private createLineFigure(x1: number, y1: number, x2: number, y2: number): TStandardFigure {
@@ -126,19 +49,13 @@ export class SvgParser {
   }
 
   private createPolygonFigures(points: number[]): TStandardFigure[] {
-    const polygonPoints = [];
+    const polygonPoints: Point[] = [];
 
     for (let i = 0; i < points.length; i += 2) {
       polygonPoints.push(new Point([points[i], points[i + 1]]));
     }
 
-    if (polygonPoints.length < 3) {
-      return [];
-    }
-
-    const polygon = new Polygon(polygonPoints as [Point, Point, Point, ...Point[]]);
-
-    return polygon.lines;
+    return polygonPoints.map((point, index) => new Line([point, polygonPoints[(index + 1) % polygonPoints.length]]));
   }
 
   private getNumericAttribute($element: cheerio.Cheerio<Element>, attributeName: string, defaultValue: number): number {
@@ -194,40 +111,55 @@ export class SvgParser {
   }
 
   private parsePathData(d: string): ISvgShape[] {
-    const tokens = this.tokenizePathData(d);
     const shapes: ISvgShape[] = [];
-    let currentShapeFigures: TStandardFigure[] = [];
+    let figures: TStandardFigure[] = [];
+    let subPathStartX = 0;
+    let subPathStartY = 0;
 
-    const state: IPathParserState = {
-      currentX: 0,
-      currentY: 0,
-      lastCommand: undefined,
-      lastControlX: undefined,
-      lastControlY: undefined,
-      subPathStartX: 0,
-      subPathStartY: 0
+    const finishSubPath = (isClosed: boolean) => {
+      if (figures.length > 0) {
+        shapes.push({ figures, isClosed });
+      }
+
+      figures = [];
     };
 
-    let tokenIndex = 0;
+    const path = svgpath(d).abs().unshort().unarc();
 
-    while (tokenIndex < tokens.length) {
-      const token = tokens[tokenIndex];
+    path.iterate((segment, _index, x, y) => {
+      switch (segment[0]) {
+        case 'M':
+          finishSubPath(false);
+          subPathStartX = segment[1];
+          subPathStartY = segment[2];
+          break;
+        case 'L':
+          figures.push(this.createLineFigure(x, y, segment[1], segment[2]));
+          break;
+        case 'H':
+          figures.push(this.createLineFigure(x, y, segment[1], y));
+          break;
+        case 'V':
+          figures.push(this.createLineFigure(x, y, x, segment[1]));
+          break;
+        case 'C':
+          figures.push(new CubicBezierCurve([new Point([x, y]), new Point([segment[1], segment[2]]), new Point([segment[3], segment[4]]), new Point([segment[5], segment[6]])]));
+          break;
+        case 'Q':
+          figures.push(new QuadraticBezierCurve([new Point([x, y]), new Point([segment[1], segment[2]]), new Point([segment[3], segment[4]])]));
+          break;
+        case 'Z':
+        case 'z':
+          if (x !== subPathStartX || y !== subPathStartY) {
+            figures.push(this.createLineFigure(x, y, subPathStartX, subPathStartY));
+          }
 
-      if (typeof token === 'string') {
-        const command = token;
-        tokenIndex++;
-
-        const result = this.processPathCommand(command, tokens, tokenIndex, state, currentShapeFigures, shapes);
-        tokenIndex = result.nextTokenIndex;
-        currentShapeFigures = result.currentShapeFigures;
-      } else {
-        tokenIndex++;
+          finishSubPath(true);
+          break;
       }
-    }
+    });
 
-    if (currentShapeFigures.length > 0) {
-      shapes.push({ figures: currentShapeFigures, isClosed: false });
-    }
+    finishSubPath(false);
 
     return shapes;
   }
@@ -241,7 +173,7 @@ export class SvgParser {
       numbers.push(parseFloat(match[0]));
     }
 
-    return numbers;
+    return numbers.length % 2 === 0 ? numbers : numbers.slice(0, -1);
   }
 
   private parsePolygonElement($element: cheerio.Cheerio<Element>): ISvgShape[] {
@@ -291,14 +223,9 @@ export class SvgParser {
       return this.parseRoundedRect(x, y, width, height, rx, ry);
     }
 
-    const topLeft = new Point([x, y]);
-    const topRight = new Point([x + width, y]);
-    const bottomRight = new Point([x + width, y + height]);
-    const bottomLeft = new Point([x, y + height]);
+    const figures = this.createPolygonFigures([x, y, x + width, y, x + width, y + height, x, y + height]);
 
-    const polygon = new Polygon([topLeft, topRight, bottomRight, bottomLeft]);
-
-    return [{ figures: polygon.lines, isClosed: true }];
+    return [{ figures, isClosed: true }];
   }
 
   private parseRoundedRect(x: number, y: number, width: number, height: number, rx: number, ry: number): ISvgShape[] {
@@ -338,44 +265,6 @@ export class SvgParser {
     return [{ figures, isClosed: true }];
   }
 
-  private parseTransformAttribute(transformString: string): IParsedTransform[] {
-    const transforms: IParsedTransform[] = [];
-    const regex = /(translate|scale|rotate)\s*\(([^)]+)\)/g;
-    let match: RegExpExecArray | null;
-
-    while ((match = regex.exec(transformString)) !== null) {
-      const type = match[1] as 'translate' | 'scale' | 'rotate';
-      const params = match[2].split(/[\s,]+/).map(Number);
-
-      switch (type) {
-        case 'translate':
-          transforms.push({
-            translateX: params[0] ?? 0,
-            translateY: params[1] ?? 0,
-            type: 'translate'
-          });
-          break;
-        case 'scale':
-          transforms.push({
-            scaleX: params[0] ?? 1,
-            scaleY: params[1],
-            type: 'scale'
-          });
-          break;
-        case 'rotate':
-          transforms.push({
-            angle: params[0] ?? 0,
-            centerX: params[1],
-            centerY: params[2],
-            type: 'rotate'
-          });
-          break;
-      }
-    }
-
-    return transforms;
-  }
-
   private parseViewBox(svgElement: cheerio.Cheerio<Element>): ISvgViewBox | undefined {
     const viewBoxAttr = svgElement.attr('viewBox');
 
@@ -400,287 +289,25 @@ export class SvgParser {
     };
   }
 
-  private processArcTo(tokens: (string | number)[], startIndex: number, state: IPathParserState, currentShapeFigures: TStandardFigure[], isRelative: boolean): { currentShapeFigures: TStandardFigure[]; nextTokenIndex: number } {
-    let tokenIndex = startIndex;
-
-    while (tokenIndex + 6 < tokens.length && typeof tokens[tokenIndex] === 'number') {
-      const rx = tokens[tokenIndex] as number;
-      const ry = tokens[tokenIndex + 1] as number;
-      const xAxisRotation = tokens[tokenIndex + 2] as number;
-      const largeArcFlag = tokens[tokenIndex + 3] as number;
-      const sweepFlag = tokens[tokenIndex + 4] as number;
-      const rawEndX = tokens[tokenIndex + 5] as number;
-      const rawEndY = tokens[tokenIndex + 6] as number;
-
-      const endX = isRelative ? state.currentX + rawEndX : rawEndX;
-      const endY = isRelative ? state.currentY + rawEndY : rawEndY;
-
-      const arcFigures = this.createArcCurveFigures(state.currentX, state.currentY, rx, ry, xAxisRotation, largeArcFlag, sweepFlag, endX, endY);
-      currentShapeFigures.push(...arcFigures);
-
-      state.currentX = endX;
-      state.currentY = endY;
-      state.lastControlX = undefined;
-      state.lastControlY = undefined;
-      state.lastCommand = 'A';
-
-      tokenIndex += 7;
-    }
-
-    return { currentShapeFigures, nextTokenIndex: tokenIndex };
-  }
-
-  private processChildren($: cheerio.CheerioAPI, parentElement: cheerio.Cheerio<Element>, shapes: ISvgShape[], parentTransforms: IParsedTransform[]): void {
+  private processChildren($: cheerio.CheerioAPI, parentElement: cheerio.Cheerio<Element>, shapes: ISvgShape[], parentTransform: string): void {
     parentElement.children().each((_index, child) => {
-      if (child.type !== 'tag') {
-        return;
-      }
-
       const $child = $(child);
       const tagName = child.tagName.toLowerCase();
 
-      const elementTransformString = $child.attr('transform') ?? '';
-      const elementTransforms = this.parseTransformAttribute(elementTransformString);
-      const combinedTransforms = [...parentTransforms, ...elementTransforms];
+      const combinedTransform = `${parentTransform} ${$child.attr('transform') ?? ''}`.trim();
 
       if (tagName === 'g') {
-        this.processChildren($, $child, shapes, combinedTransforms);
+        this.processChildren($, $child, shapes, combinedTransform);
         return;
       }
 
       const elementShapes = this.processShapeElement(tagName, $child);
 
       for (const shape of elementShapes) {
-        const transformedFigures = this.applyTransformsToFigures(shape.figures, combinedTransforms);
+        const transformedFigures = this.applyTransformsToFigures(shape.figures, combinedTransform);
         shapes.push({ figures: transformedFigures, isClosed: shape.isClosed });
       }
     });
-  }
-
-  private processClosePath(tokenIndex: number, state: IPathParserState, currentShapeFigures: TStandardFigure[], shapes: ISvgShape[]): { currentShapeFigures: TStandardFigure[]; nextTokenIndex: number } {
-    if (state.currentX !== state.subPathStartX || state.currentY !== state.subPathStartY) {
-      const closingLine = this.createLineFigure(state.currentX, state.currentY, state.subPathStartX, state.subPathStartY);
-      currentShapeFigures.push(closingLine);
-    }
-
-    if (currentShapeFigures.length > 0) {
-      shapes.push({ figures: currentShapeFigures, isClosed: true });
-    }
-
-    state.currentX = state.subPathStartX;
-    state.currentY = state.subPathStartY;
-    state.lastControlX = undefined;
-    state.lastControlY = undefined;
-    state.lastCommand = 'Z';
-
-    return { currentShapeFigures: [], nextTokenIndex: tokenIndex };
-  }
-
-  private processCubicBezierTo(tokens: (string | number)[], startIndex: number, state: IPathParserState, currentShapeFigures: TStandardFigure[], isRelative: boolean): { currentShapeFigures: TStandardFigure[]; nextTokenIndex: number } {
-    let tokenIndex = startIndex;
-
-    while (tokenIndex + 5 < tokens.length && typeof tokens[tokenIndex] === 'number') {
-      const rawCp1X = tokens[tokenIndex] as number;
-      const rawCp1Y = tokens[tokenIndex + 1] as number;
-      const rawCp2X = tokens[tokenIndex + 2] as number;
-      const rawCp2Y = tokens[tokenIndex + 3] as number;
-      const rawEndX = tokens[tokenIndex + 4] as number;
-      const rawEndY = tokens[tokenIndex + 5] as number;
-
-      const cp1X = isRelative ? state.currentX + rawCp1X : rawCp1X;
-      const cp1Y = isRelative ? state.currentY + rawCp1Y : rawCp1Y;
-      const cp2X = isRelative ? state.currentX + rawCp2X : rawCp2X;
-      const cp2Y = isRelative ? state.currentY + rawCp2Y : rawCp2Y;
-      const endX = isRelative ? state.currentX + rawEndX : rawEndX;
-      const endY = isRelative ? state.currentY + rawEndY : rawEndY;
-
-      const startPoint = new Point([state.currentX, state.currentY]);
-      const controlPoint1 = new Point([cp1X, cp1Y]);
-      const controlPoint2 = new Point([cp2X, cp2Y]);
-      const endPoint = new Point([endX, endY]);
-
-      const curve = new CubicBezierCurve([startPoint, controlPoint1, controlPoint2, endPoint]);
-      currentShapeFigures.push(curve);
-
-      state.currentX = endX;
-      state.currentY = endY;
-      state.lastControlX = cp2X;
-      state.lastControlY = cp2Y;
-      state.lastCommand = 'C';
-
-      tokenIndex += 6;
-    }
-
-    return { currentShapeFigures, nextTokenIndex: tokenIndex };
-  }
-
-  private processHorizontalLineTo(tokens: (string | number)[], startIndex: number, state: IPathParserState, currentShapeFigures: TStandardFigure[], isRelative: boolean): { currentShapeFigures: TStandardFigure[]; nextTokenIndex: number } {
-    let tokenIndex = startIndex;
-
-    while (tokenIndex < tokens.length && typeof tokens[tokenIndex] === 'number') {
-      const rawX = tokens[tokenIndex] as number;
-      const endX = isRelative ? state.currentX + rawX : rawX;
-
-      const lineFigure = this.createLineFigure(state.currentX, state.currentY, endX, state.currentY);
-      currentShapeFigures.push(lineFigure);
-
-      state.currentX = endX;
-      state.lastControlX = undefined;
-      state.lastControlY = undefined;
-      state.lastCommand = 'H';
-
-      tokenIndex += 1;
-    }
-
-    return { currentShapeFigures, nextTokenIndex: tokenIndex };
-  }
-
-  private processLineTo(tokens: (string | number)[], startIndex: number, state: IPathParserState, currentShapeFigures: TStandardFigure[], isRelative: boolean): { currentShapeFigures: TStandardFigure[]; nextTokenIndex: number } {
-    let tokenIndex = startIndex;
-
-    while (tokenIndex + 1 < tokens.length && typeof tokens[tokenIndex] === 'number') {
-      const rawX = tokens[tokenIndex] as number;
-      const rawY = tokens[tokenIndex + 1] as number;
-
-      const endX = isRelative ? state.currentX + rawX : rawX;
-      const endY = isRelative ? state.currentY + rawY : rawY;
-
-      const lineFigure = this.createLineFigure(state.currentX, state.currentY, endX, endY);
-      currentShapeFigures.push(lineFigure);
-
-      state.currentX = endX;
-      state.currentY = endY;
-      state.lastControlX = undefined;
-      state.lastControlY = undefined;
-      state.lastCommand = 'L';
-
-      tokenIndex += 2;
-    }
-
-    return { currentShapeFigures, nextTokenIndex: tokenIndex };
-  }
-
-  private processMoveTo(
-    tokens: (string | number)[],
-    startIndex: number,
-    state: IPathParserState,
-    currentShapeFigures: TStandardFigure[],
-    shapes: ISvgShape[],
-    isRelative: boolean
-  ): { currentShapeFigures: TStandardFigure[]; nextTokenIndex: number } {
-    if (currentShapeFigures.length > 0) {
-      shapes.push({ figures: currentShapeFigures, isClosed: false });
-      currentShapeFigures = [];
-    }
-
-    let tokenIndex = startIndex;
-
-    if (tokenIndex + 1 < tokens.length && typeof tokens[tokenIndex] === 'number') {
-      const rawX = tokens[tokenIndex] as number;
-      const rawY = tokens[tokenIndex + 1] as number;
-
-      const moveToX = isRelative ? state.currentX + rawX : rawX;
-      const moveToY = isRelative ? state.currentY + rawY : rawY;
-
-      state.currentX = moveToX;
-      state.currentY = moveToY;
-      state.subPathStartX = moveToX;
-      state.subPathStartY = moveToY;
-      state.lastControlX = undefined;
-      state.lastControlY = undefined;
-      state.lastCommand = 'M';
-
-      tokenIndex += 2;
-    }
-
-    while (tokenIndex + 1 < tokens.length && typeof tokens[tokenIndex] === 'number') {
-      const rawX = tokens[tokenIndex] as number;
-      const rawY = tokens[tokenIndex + 1] as number;
-
-      const endX = isRelative ? state.currentX + rawX : rawX;
-      const endY = isRelative ? state.currentY + rawY : rawY;
-
-      const lineFigure = this.createLineFigure(state.currentX, state.currentY, endX, endY);
-      currentShapeFigures.push(lineFigure);
-
-      state.currentX = endX;
-      state.currentY = endY;
-      state.lastCommand = 'L';
-
-      tokenIndex += 2;
-    }
-
-    return { currentShapeFigures, nextTokenIndex: tokenIndex };
-  }
-
-  private processPathCommand(
-    command: string,
-    tokens: (string | number)[],
-    tokenIndex: number,
-    state: IPathParserState,
-    currentShapeFigures: TStandardFigure[],
-    shapes: ISvgShape[]
-  ): { currentShapeFigures: TStandardFigure[]; nextTokenIndex: number } {
-    const isRelative = command === command.toLowerCase();
-    const commandUpper = command.toUpperCase();
-
-    switch (commandUpper) {
-      case 'M':
-        return this.processMoveTo(tokens, tokenIndex, state, currentShapeFigures, shapes, isRelative);
-      case 'L':
-        return this.processLineTo(tokens, tokenIndex, state, currentShapeFigures, isRelative);
-      case 'H':
-        return this.processHorizontalLineTo(tokens, tokenIndex, state, currentShapeFigures, isRelative);
-      case 'V':
-        return this.processVerticalLineTo(tokens, tokenIndex, state, currentShapeFigures, isRelative);
-      case 'C':
-        return this.processCubicBezierTo(tokens, tokenIndex, state, currentShapeFigures, isRelative);
-      case 'S':
-        return this.processSmoothCubicBezierTo(tokens, tokenIndex, state, currentShapeFigures, isRelative);
-      case 'Q':
-        return this.processQuadraticBezierTo(tokens, tokenIndex, state, currentShapeFigures, isRelative);
-      case 'T':
-        return this.processSmoothQuadraticBezierTo(tokens, tokenIndex, state, currentShapeFigures, isRelative);
-      case 'A':
-        return this.processArcTo(tokens, tokenIndex, state, currentShapeFigures, isRelative);
-      case 'Z':
-        return this.processClosePath(tokenIndex, state, currentShapeFigures, shapes);
-      default:
-        return { currentShapeFigures, nextTokenIndex: tokenIndex };
-    }
-  }
-
-  private processQuadraticBezierTo(tokens: (string | number)[], startIndex: number, state: IPathParserState, currentShapeFigures: TStandardFigure[], isRelative: boolean): { currentShapeFigures: TStandardFigure[]; nextTokenIndex: number } {
-    let tokenIndex = startIndex;
-
-    while (tokenIndex + 3 < tokens.length && typeof tokens[tokenIndex] === 'number') {
-      const rawCpX = tokens[tokenIndex] as number;
-      const rawCpY = tokens[tokenIndex + 1] as number;
-      const rawEndX = tokens[tokenIndex + 2] as number;
-      const rawEndY = tokens[tokenIndex + 3] as number;
-
-      const cpX = isRelative ? state.currentX + rawCpX : rawCpX;
-      const cpY = isRelative ? state.currentY + rawCpY : rawCpY;
-      const endX = isRelative ? state.currentX + rawEndX : rawEndX;
-      const endY = isRelative ? state.currentY + rawEndY : rawEndY;
-
-      const startPoint = new Point([state.currentX, state.currentY]);
-      const controlPoint = new Point([cpX, cpY]);
-      const endPoint = new Point([endX, endY]);
-
-      const curve = new QuadraticBezierCurve([startPoint, controlPoint, endPoint]);
-      currentShapeFigures.push(curve);
-
-      state.currentX = endX;
-      state.currentY = endY;
-      state.lastControlX = cpX;
-      state.lastControlY = cpY;
-      state.lastCommand = 'Q';
-
-      tokenIndex += 4;
-    }
-
-    return { currentShapeFigures, nextTokenIndex: tokenIndex };
   }
 
   private processShapeElement(tagName: string, $element: cheerio.Cheerio<Element>): ISvgShape[] {
@@ -702,139 +329,5 @@ export class SvgParser {
       default:
         return [];
     }
-  }
-
-  private processSmoothCubicBezierTo(
-    tokens: (string | number)[],
-    startIndex: number,
-    state: IPathParserState,
-    currentShapeFigures: TStandardFigure[],
-    isRelative: boolean
-  ): { currentShapeFigures: TStandardFigure[]; nextTokenIndex: number } {
-    let tokenIndex = startIndex;
-
-    while (tokenIndex + 3 < tokens.length && typeof tokens[tokenIndex] === 'number') {
-      const rawCp2X = tokens[tokenIndex] as number;
-      const rawCp2Y = tokens[tokenIndex + 1] as number;
-      const rawEndX = tokens[tokenIndex + 2] as number;
-      const rawEndY = tokens[tokenIndex + 3] as number;
-
-      let cp1X: number;
-      let cp1Y: number;
-
-      if (state.lastCommand === 'C' || state.lastCommand === 'S') {
-        cp1X = 2 * state.currentX - (state.lastControlX ?? state.currentX);
-        cp1Y = 2 * state.currentY - (state.lastControlY ?? state.currentY);
-      } else {
-        cp1X = state.currentX;
-        cp1Y = state.currentY;
-      }
-
-      const cp2X = isRelative ? state.currentX + rawCp2X : rawCp2X;
-      const cp2Y = isRelative ? state.currentY + rawCp2Y : rawCp2Y;
-      const endX = isRelative ? state.currentX + rawEndX : rawEndX;
-      const endY = isRelative ? state.currentY + rawEndY : rawEndY;
-
-      const startPoint = new Point([state.currentX, state.currentY]);
-      const controlPoint1 = new Point([cp1X, cp1Y]);
-      const controlPoint2 = new Point([cp2X, cp2Y]);
-      const endPoint = new Point([endX, endY]);
-
-      const curve = new CubicBezierCurve([startPoint, controlPoint1, controlPoint2, endPoint]);
-      currentShapeFigures.push(curve);
-
-      state.currentX = endX;
-      state.currentY = endY;
-      state.lastControlX = cp2X;
-      state.lastControlY = cp2Y;
-      state.lastCommand = 'S';
-
-      tokenIndex += 4;
-    }
-
-    return { currentShapeFigures, nextTokenIndex: tokenIndex };
-  }
-
-  private processSmoothQuadraticBezierTo(
-    tokens: (string | number)[],
-    startIndex: number,
-    state: IPathParserState,
-    currentShapeFigures: TStandardFigure[],
-    isRelative: boolean
-  ): { currentShapeFigures: TStandardFigure[]; nextTokenIndex: number } {
-    let tokenIndex = startIndex;
-
-    while (tokenIndex + 1 < tokens.length && typeof tokens[tokenIndex] === 'number') {
-      const rawEndX = tokens[tokenIndex] as number;
-      const rawEndY = tokens[tokenIndex + 1] as number;
-
-      let cpX: number;
-      let cpY: number;
-
-      if (state.lastCommand === 'Q' || state.lastCommand === 'T') {
-        cpX = 2 * state.currentX - (state.lastControlX ?? state.currentX);
-        cpY = 2 * state.currentY - (state.lastControlY ?? state.currentY);
-      } else {
-        cpX = state.currentX;
-        cpY = state.currentY;
-      }
-
-      const endX = isRelative ? state.currentX + rawEndX : rawEndX;
-      const endY = isRelative ? state.currentY + rawEndY : rawEndY;
-
-      const startPoint = new Point([state.currentX, state.currentY]);
-      const controlPoint = new Point([cpX, cpY]);
-      const endPoint = new Point([endX, endY]);
-
-      const curve = new QuadraticBezierCurve([startPoint, controlPoint, endPoint]);
-      currentShapeFigures.push(curve);
-
-      state.currentX = endX;
-      state.currentY = endY;
-      state.lastControlX = cpX;
-      state.lastControlY = cpY;
-      state.lastCommand = 'T';
-
-      tokenIndex += 2;
-    }
-
-    return { currentShapeFigures, nextTokenIndex: tokenIndex };
-  }
-
-  private processVerticalLineTo(tokens: (string | number)[], startIndex: number, state: IPathParserState, currentShapeFigures: TStandardFigure[], isRelative: boolean): { currentShapeFigures: TStandardFigure[]; nextTokenIndex: number } {
-    let tokenIndex = startIndex;
-
-    while (tokenIndex < tokens.length && typeof tokens[tokenIndex] === 'number') {
-      const rawY = tokens[tokenIndex] as number;
-      const endY = isRelative ? state.currentY + rawY : rawY;
-
-      const lineFigure = this.createLineFigure(state.currentX, state.currentY, state.currentX, endY);
-      currentShapeFigures.push(lineFigure);
-
-      state.currentY = endY;
-      state.lastControlX = undefined;
-      state.lastControlY = undefined;
-      state.lastCommand = 'V';
-
-      tokenIndex += 1;
-    }
-
-    return { currentShapeFigures, nextTokenIndex: tokenIndex };
-  }
-
-  private tokenizePathData(d: string): (string | number)[] {
-    const tokens: (string | number)[] = [];
-    const regex = /([MmLlHhVvCcSsQqTtAaZz])|(-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)/g;
-    let match: RegExpExecArray | null;
-
-    while ((match = regex.exec(d)) !== null) {
-      if (match[1]) {
-        tokens.push(match[1]);
-      } else {
-        tokens.push(parseFloat(match[0]));
-      }
-    }
-
-    return tokens;
   }
 }

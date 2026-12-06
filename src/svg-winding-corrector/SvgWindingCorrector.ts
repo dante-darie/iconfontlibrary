@@ -1,5 +1,4 @@
-import { CubicBezierCurve, Line, Point, QuadraticBezierCurve } from 'geometric-library';
-import type { ISvgShape, TStandardFigure } from '@svg-parser';
+import { CubicBezierCurve, Line, Point, type ISvgShape, type TStandardFigure } from '@svg-parser';
 import type { IPoint2D } from './SvgWindingCorrector.types';
 
 const CURVE_SAMPLE_COUNT = 8;
@@ -140,23 +139,7 @@ export class SvgWindingCorrector {
   }
 
   private reverseFigure(figure: TStandardFigure): TStandardFigure {
-    const points = figure.values as IPoint2D[];
-    const reversed = [...points].reverse();
-    const pointObjects = reversed.map((p) => new Point([p.x, p.y]));
-
-    if (figure instanceof Line) {
-      return new Line(pointObjects as [Point, Point]);
-    }
-
-    if (figure instanceof CubicBezierCurve) {
-      return new CubicBezierCurve(pointObjects as [Point, Point, Point, Point]);
-    }
-
-    if (figure instanceof QuadraticBezierCurve) {
-      return new QuadraticBezierCurve(pointObjects as [Point, Point, Point]);
-    }
-
-    return figure;
+    return figure.withPoints([...figure.values].reverse().map((p) => new Point([p.x, p.y])));
   }
 
   private sampleCubicBezierPoint(points: IPoint2D[], t: number): IPoint2D {
@@ -182,27 +165,14 @@ export class SvgWindingCorrector {
       ];
     }
 
-    if (figure instanceof CubicBezierCurve) {
-      const sampled: IPoint2D[] = [];
+    const sampleAt = figure instanceof CubicBezierCurve ? this.sampleCubicBezierPoint : this.sampleQuadraticBezierPoint;
+    const sampled: IPoint2D[] = [];
 
-      for (let i = 0; i <= CURVE_SAMPLE_COUNT; i++) {
-        sampled.push(this.sampleCubicBezierPoint(points, i / CURVE_SAMPLE_COUNT));
-      }
-
-      return sampled;
+    for (let i = 0; i <= CURVE_SAMPLE_COUNT; i++) {
+      sampled.push(sampleAt(points, i / CURVE_SAMPLE_COUNT));
     }
 
-    if (figure instanceof QuadraticBezierCurve) {
-      const sampled: IPoint2D[] = [];
-
-      for (let i = 0; i <= CURVE_SAMPLE_COUNT; i++) {
-        sampled.push(this.sampleQuadraticBezierPoint(points, i / CURVE_SAMPLE_COUNT));
-      }
-
-      return sampled;
-    }
-
-    return [];
+    return sampled;
   }
 
   private sampleQuadraticBezierPoint(points: IPoint2D[], t: number): IPoint2D {

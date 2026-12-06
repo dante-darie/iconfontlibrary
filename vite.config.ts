@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [tsconfigPaths(), handlebars()],
   resolve: {
     alias: {
-      'opentype.js': 'opentype.js/dist/opentype.module.js'
+      'opentype.js': 'opentype.js/dist/opentype.mjs'
     }
   },
   build: {
@@ -14,7 +14,7 @@ export default defineConfig({
       entry: 'src/index.ts'
     },
     rollupOptions: {
-      external: ['cheerio', 'geometric-library', 'handlebars', 'handlebars/runtime', 'opentype.js', 'unplugin', 'fs', 'path'],
+      external: ['cheerio', 'svg-path-bbox', 'svgpath', 'handlebars', 'handlebars/runtime.js', 'opentype.js', 'unplugin', 'fs', 'path'],
       output: [
         {
           format: 'es',
@@ -33,15 +33,17 @@ export default defineConfig({
   },
   test: {
     globals: true,
+    restoreMocks: true,
+    include: ['src/**/*.test.ts'],
     environment: 'node',
     coverage: {
       include: ['src/**'],
       exclude: ['src/index.ts', 'src/**/index.ts', 'src/plugins.ts', 'src/**/*.hbs', 'src/types/**'],
       thresholds: {
-        lines: 80,
-        functions: 80,
-        branches: 80,
-        statements: 80
+        lines: 98,
+        functions: 98,
+        branches: 95,
+        statements: 98
       }
     }
   }

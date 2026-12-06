@@ -1,6 +1,6 @@
-import type { ICubicBezierCurve, ILine, IQuadraticBezierCurve } from 'geometric-library';
+import type { CubicBezierCurve, Line, QuadraticBezierCurve } from './SvgFigures';
 
-export type TStandardFigure = ILine | ICubicBezierCurve | IQuadraticBezierCurve;
+export type TStandardFigure = Line | CubicBezierCurve | QuadraticBezierCurve;
 
 export interface ISvgShape {
   readonly figures: TStandardFigure[];

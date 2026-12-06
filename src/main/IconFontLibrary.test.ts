@@ -1,9 +1,9 @@
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const opentype = require('opentype.js');
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { ErrorHandler } from 'error-handler';
+import { ErrorHandler } from '@error-handler';
+import { SvgParser } from '@svg-parser';
 import { IconFontLibrary } from './IconFontLibrary';
 import type { IIconFontLibraryOptions } from './IconFontLibrary.types';
 
@@ -18,6 +18,10 @@ function createTempDir(): string {
 
 function cleanupTempDir(dirPath: string): void {
   fs.rmSync(dirPath, { recursive: true, force: true });
+}
+
+function getCommandTypes(glyph: { path: { commands: { type: string }[] } }): string[] {
+  return glyph.path.commands.map((command) => command.type);
 }
 
 function createDefaultOptions(svgDir: string, outputDir: string): IIconFontLibraryOptions {
@@ -57,7 +61,7 @@ describe('IconFontLibrary', () => {
       expect(font.ascender).toBe(800);
       expect(font.descender).toBe(-200);
       expect(font.unitsPerEm).toBe(1000);
-      expect(font.names.fontSubfamily.en).toBe('Regular');
+      expect(font.getEnglishName('fontSubfamily')).toBe('Regular');
     });
 
     it('should allow overriding ascender, descender, unitsPerEm, and styleName', () => {
@@ -77,7 +81,7 @@ describe('IconFontLibrary', () => {
       expect(font.ascender).toBe(900);
       expect(font.descender).toBe(-100);
       expect(font.unitsPerEm).toBe(2048);
-      expect(font.names.fontSubfamily.en).toBe('Bold');
+      expect(font.getEnglishName('fontSubfamily')).toBe('Bold');
     });
   });
 
@@ -89,9 +93,12 @@ describe('IconFontLibrary', () => {
       const result = library.generate();
 
       expect(result.fontBuffer).toBeInstanceOf(ArrayBuffer);
-      expect(result.fontBuffer.byteLength).toBeGreaterThan(0);
       expect(result.glyphNames).toEqual(['square']);
       expect(result.unicodeMap).toEqual({ square: 0xe000 });
+
+      const glyph = opentype.parse(result.fontBuffer).charToGlyph('\ue000');
+      expect(glyph.name).toBe('square');
+      expect(getCommandTypes(glyph)).toEqual(['M', 'L', 'L', 'L', 'L', 'Z']);
     });
 
     it('should generate a font with multiple glyphs', () => {
@@ -132,7 +139,7 @@ describe('IconFontLibrary', () => {
 
       const font = opentype.parse(result.fontBuffer);
 
-      expect(font.names.fontFamily.en).toBe('MyCustomIcons');
+      expect(font.getEnglishName('fontFamily')).toBe('MyCustomIcons');
     });
 
     it('should produce a round-trip parseable font', () => {
@@ -288,6 +295,27 @@ describe('IconFontLibrary', () => {
       expect(result).toBeUndefined();
       expect(handleSpy).toHaveBeenCalledTimes(1);
     });
+
+    it('should not write any files when generation fails', () => {
+      const library = new IconFontLibrary(createDefaultOptions(svgDir, outputDir));
+
+      library.generateToFile();
+
+      expect(handleSpy).toHaveBeenCalledTimes(1);
+      expect(fs.readdirSync(outputDir)).toEqual([]);
+    });
+
+    it('should report SVG files in different folders that share a name', () => {
+      fs.mkdirSync(path.join(svgDir, 'a'));
+      fs.mkdirSync(path.join(svgDir, 'b'));
+      fs.writeFileSync(path.join(svgDir, 'a', 'home.svg'), SIMPLE_CIRCLE_SVG);
+      fs.writeFileSync(path.join(svgDir, 'b', 'home.svg'), SIMPLE_CIRCLE_SVG);
+
+      const library = new IconFontLibrary({ ...createDefaultOptions(svgDir, outputDir), recursive: true });
+
+      expect(library.generate()).toBeUndefined();
+      expect(handleSpy).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('ICON_FONT_DUPLICATE_NAME') }));
+    });
   });
 
   describe('generateToFile', () => {
@@ -301,7 +329,9 @@ describe('IconFontLibrary', () => {
       expect(fs.existsSync(outputPath)).toBe(true);
 
       const fileContent = fs.readFileSync(outputPath);
-      expect(fileContent.length).toBeGreaterThan(0);
+      const font = opentype.parse(fileContent.buffer.slice(fileContent.byteOffset, fileContent.byteOffset + fileContent.byteLength));
+      expect(font.getEnglishName('fontFamily')).toBe('TestIcons');
+      expect(font.charToGlyph('\ue000').name).toBe('icon');
     });
 
     it('should derive output file name from familyName', () => {
@@ -339,7 +369,7 @@ describe('IconFontLibrary', () => {
       const buffer = fs.readFileSync(outputPath);
       const font = opentype.parse(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength));
 
-      expect(font.names.fontFamily.en).toBe('TestIcons');
+      expect(font.getEnglishName('fontFamily')).toBe('TestIcons');
     });
 
     it('should write all export files alongside the OTF', () => {
@@ -419,11 +449,19 @@ describe('IconFontLibrary', () => {
       fs.writeFileSync(path.join(svgDir, 'search.svg'), SIMPLE_CIRCLE_SVG);
 
       const library = new IconFontLibrary(createDefaultOptions(svgDir, outputDir));
+      const parseSpy = vi.spyOn(SvgParser.prototype, 'parse');
+
       const first = library.generate();
+      expect(parseSpy).toHaveBeenCalledTimes(2);
+
       const second = library.generate();
+      expect(parseSpy).toHaveBeenCalledTimes(2);
 
       expect(second.glyphNames).toEqual(first.glyphNames);
       expect(second.unicodeMap).toEqual(first.unicodeMap);
+      expect(new Uint8Array(second.fontBuffer)).toEqual(new Uint8Array(first.fontBuffer));
+
+      parseSpy.mockRestore();
     });
 
     it('should reflect content changes when a file is modified between calls', () => {
@@ -432,18 +470,17 @@ describe('IconFontLibrary', () => {
       fs.writeFileSync(filePath, SIMPLE_SQUARE_SVG);
 
       const library = new IconFontLibrary(createDefaultOptions(svgDir, outputDir));
-      library.generate();
+      const first = library.generate();
 
-      // Write new content and ensure mtime advances
       fs.writeFileSync(filePath, SIMPLE_CIRCLE_SVG);
       const futureTime = Date.now() + 2000;
       fs.utimesSync(filePath, futureTime / 1000, futureTime / 1000);
 
       const second = library.generate();
-      const font = opentype.parse(second.fontBuffer);
 
       expect(second.glyphNames).toEqual(['icon']);
-      expect(font.numGlyphs).toBeGreaterThan(1);
+      expect(getCommandTypes(opentype.parse(first.fontBuffer).charToGlyph('\ue000'))).not.toContain('C');
+      expect(getCommandTypes(opentype.parse(second.fontBuffer).charToGlyph('\ue000'))).toContain('C');
     });
 
     it('should reflect file removal between calls', () => {
@@ -485,7 +522,7 @@ describe('IconFontLibrary', () => {
 
       const font = opentype.parse(result.fontBuffer);
 
-      expect(font.names.fontFamily.en).toBe('TestIcons');
+      expect(font.getEnglishName('fontFamily')).toBe('TestIcons');
       expect(result.glyphNames).toEqual(['testicon']);
       expect(result.unicodeMap).toEqual({ testicon: 0xe000 });
 
@@ -496,7 +533,7 @@ describe('IconFontLibrary', () => {
       const lastGlyph = font.glyphs.get(font.numGlyphs - 1);
       expect(lastGlyph.name).toBe('testicon');
       expect(lastGlyph.unicode).toBe(0xe000);
-      expect(lastGlyph.advanceWidth).toBeGreaterThan(0);
+      expect(lastGlyph.advanceWidth).toBe(875);
     });
 
     it('should generate a font file from complex multi-subpath SVG', () => {
@@ -511,7 +548,7 @@ describe('IconFontLibrary', () => {
       const buffer = fs.readFileSync(outputPath);
       const font = opentype.parse(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength));
 
-      expect(font.names.fontFamily.en).toBe('TestIcons');
+      expect(font.getEnglishName('fontFamily')).toBe('TestIcons');
       expect(font.numGlyphs).toBeGreaterThan(1);
     });
   });

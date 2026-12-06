@@ -1,5 +1,4 @@
-import { CubicBezierCurve, Line, Point, QuadraticBezierCurve } from 'geometric-library';
-import type { ISvgShape } from '@svg-parser';
+import { CubicBezierCurve, Line, Point, QuadraticBezierCurve, type ISvgShape } from '@svg-parser';
 import { SvgWindingCorrector } from './SvgWindingCorrector';
 
 // CCW square in Y-up space: right → up → left → down
@@ -157,6 +156,13 @@ describe('SvgWindingCorrector', () => {
       const result = corrector.deduplicateShapes([shape1, shape2]);
 
       expect(result).toHaveLength(2);
+    });
+
+    it('should keep shapes whose figures are of different types at the same positions', () => {
+      const line: ISvgShape = { figures: [new Line([new Point([0, 0]), new Point([10, 0])])], isClosed: true };
+      const curve: ISvgShape = { figures: [new QuadraticBezierCurve([new Point([0, 0]), new Point([5, 0]), new Point([10, 0])])], isClosed: true };
+
+      expect(corrector.deduplicateShapes([line, curve])).toEqual([line, curve]);
     });
 
     it('should handle multiple duplicates', () => {

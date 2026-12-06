@@ -1,7 +1,5 @@
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const opentype = require('opentype.js');
-import { Line, Point, CubicBezierCurve, QuadraticBezierCurve } from 'geometric-library';
-import { SvgParser } from '@svg-parser';
+import { Line, Point, CubicBezierCurve, QuadraticBezierCurve, SvgParser } from '@svg-parser';
 import { SvgNormalizer } from '@svg-normalizer';
 import type { ISvgNormalizerResult } from '@svg-normalizer';
 import { SvgOpentypeTransformer } from './SvgOpentypeTransformer';
@@ -45,6 +43,10 @@ function createSimpleCurveNormalizedData(): ISvgNormalizerResult {
       }
     ]
   };
+}
+
+function getLigatures(font: { substitution: unknown }): { by: number; sub: number[] }[] {
+  return (font.substitution as { getLigatures(feature: string): { by: number; sub: number[] }[] }).getLigatures('liga');
 }
 
 describe('SvgOpentypeTransformer', () => {
@@ -179,7 +181,7 @@ describe('SvgOpentypeTransformer', () => {
       expect(glyph.name).toBe('test-icon');
       expect(glyph.unicode).toBe(0xe000);
       expect(glyph.advanceWidth).toBe(1000);
-      expect(glyph.path.commands.length).toBeGreaterThan(0);
+      expect(glyph.path.commands.map((command: { type: string }) => command.type)).toEqual(['M', 'L', 'L', 'L', 'L', 'Z']);
     });
   });
 
@@ -208,8 +210,8 @@ describe('SvgOpentypeTransformer', () => {
 
       const font = transformer.createFont([glyph], [definition], DEFAULT_FONT_OPTIONS);
 
-      expect(font.names.fontFamily.en).toBe('TestFont');
-      expect(font.names.fontSubfamily.en).toBe('Regular');
+      expect(font.getEnglishName('fontFamily')).toBe('TestFont');
+      expect(font.getEnglishName('fontSubfamily')).toBe('Regular');
       expect(font.unitsPerEm).toBe(1000);
       expect(font.ascender).toBe(800);
       expect(font.descender).toBe(-200);
@@ -265,23 +267,22 @@ describe('SvgOpentypeTransformer', () => {
       // Should not throw — the mismatched glyph is silently skipped
       const font = transformer.createFont([mismatchedGlyph], [definition], DEFAULT_FONT_OPTIONS);
 
-      expect(font).toBeDefined();
+      expect(getLigatures(font)).toEqual([]);
+      expect(font.glyphs.length).toBe(5);
     });
 
-    it('should skip ligature when a character glyph is missing', () => {
+    it('should map ligature characters outside the Basic Multilingual Plane by code point', () => {
       const definition: IGlyphDefinition = {
-        ligature: 'ab',
+        ligature: 'a\u{1F600}',
         name: 'test-icon',
         normalizedData: createSimpleSquareNormalizedData(),
         unicode: 0xe000
       };
       const glyph = transformer.createGlyph(definition);
+      const font = transformer.createFont([glyph], [definition], DEFAULT_FONT_OPTIONS);
 
-      // Manually remove character glyphs by providing an empty definitions list
-      // but the glyph still has the ligature — this forces the character lookup to fail
-      const font = transformer.createFont([glyph], [{ ...definition, ligature: '\u{10FFFF}' }], DEFAULT_FONT_OPTIONS);
-
-      expect(font).toBeDefined();
+      expect(font.glyphs.get(2).unicode).toBe(0x1f600);
+      expect(getLigatures(font)).toEqual([{ by: 3, sub: [1, 2] }]);
     });
   });
 
@@ -298,7 +299,7 @@ describe('SvgOpentypeTransformer', () => {
       const arrayBuffer = font.toArrayBuffer();
       const parsedFont = opentype.parse(arrayBuffer);
 
-      expect(parsedFont.names.fontFamily.en).toBe('TestFont');
+      expect(parsedFont.getEnglishName('fontFamily')).toBe('TestFont');
       expect(parsedFont.unitsPerEm).toBe(1000);
       expect(parsedFont.numGlyphs).toBe(2);
     });
@@ -408,13 +409,14 @@ describe('SvgOpentypeTransformer', () => {
       const arrayBuffer = font.toArrayBuffer();
       const parsedFont = opentype.parse(arrayBuffer);
 
-      expect(parsedFont.names.fontFamily.en).toBe('TestFont');
-      expect(parsedFont.numGlyphs).toBeGreaterThan(1);
+      expect(parsedFont.getEnglishName('fontFamily')).toBe('TestFont');
+      expect(parsedFont.numGlyphs).toBe(9);
 
       const iconGlyph = parsedFont.glyphs.get(parsedFont.numGlyphs - 1);
       expect(iconGlyph.name).toBe('testicon');
       expect(iconGlyph.unicode).toBe(0xe000);
-      expect(iconGlyph.advanceWidth).toBeGreaterThan(0);
+      expect(iconGlyph.advanceWidth).toBe(1000);
+      expect(iconGlyph.path.commands.filter((command: { type: string }) => command.type === 'Z')).toHaveLength(5);
     });
   });
 });

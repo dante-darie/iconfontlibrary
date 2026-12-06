@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { ErrorHandler } from 'error-handler';
+import { ErrorHandler } from '@error-handler';
 import { SvgLoader } from './SvgLoader';
 
 const SIMPLE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100"/></svg>';
@@ -209,6 +209,15 @@ describe('SvgLoader', () => {
       const results = loader.load();
 
       expect(results).toHaveLength(1);
+    });
+
+    it('should return the same files when load is called again', () => {
+      fs.writeFileSync(path.join(tempDir, 'icon.svg'), SIMPLE_SVG);
+
+      const loader = new SvgLoader({ directoryPaths: [tempDir] });
+
+      expect(loader.load()).toHaveLength(1);
+      expect(loader.load()).toHaveLength(1);
     });
   });
 
