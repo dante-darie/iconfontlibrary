@@ -1,3 +1,18 @@
+# [2.0.0](https://github.com/dante-darie/iconfontlibrary/compare/v1.4.1...v2.0.0) (2026-12-06)
+
+### Bug Fixes
+
+* make font byte comparisons in tests independent of the clock ([4e7316d](https://github.com/dante-darie/iconfontlibrary/commit/4e7316d88bcef49184d006ed8cd9489d76a157ba))
+* run CI on Node 26 ([e86755e](https://github.com/dante-darie/iconfontlibrary/commit/e86755e4cb1ce4495a97b6cbf30a1cadfed72f8f))
+
+### Features
+
+* replace geometric-library with svgpath and size glyphs from the viewBox ([874985b](https://github.com/dante-darie/iconfontlibrary/commit/874985bb7310f873bb813ba78c2dbd7be9fcb450))
+
+### BREAKING CHANGES
+
+* glyphs are sized from the SVG viewBox instead of the shapes' bounding box
+
 ## [1.4.1](https://github.com/dante-darie/iconfontlibrary/compare/v1.4.0...v1.4.1) (2026-06-09)
 
 
