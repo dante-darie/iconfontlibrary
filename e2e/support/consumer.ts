@@ -33,7 +33,13 @@ export function generateFontSource(format: 'esm' | 'cjs', outputDir: string): st
   const load = format === 'esm' ? "import { IconFontLibrary } from 'iconfontlibrary';" : "const { IconFontLibrary } = require('iconfontlibrary');";
 
   return `${load}
-console.error = (...args) => { process.stderr.write(args.join(' ') + '\\n'); process.exit(1); };
+const RealDate = Date;
+globalThis.Date = class extends RealDate {
+  constructor(...args) {
+    super(...(args.length ? args : [RealDate.UTC(2026, 0, 1)]));
+  }
+};
+console.error =(...args) => { process.stderr.write(args.join(' ') + '\\n'); process.exit(1); };
 new IconFontLibrary(${options}).generateToFile();
 `;
 }

@@ -451,15 +451,21 @@ describe('IconFontLibrary', () => {
       const library = new IconFontLibrary(createDefaultOptions(svgDir, outputDir));
       const parseSpy = vi.spyOn(SvgParser.prototype, 'parse');
 
-      const first = library.generate();
-      expect(parseSpy).toHaveBeenCalledTimes(2);
+      vi.useFakeTimers({ toFake: ['Date'] });
 
-      const second = library.generate();
-      expect(parseSpy).toHaveBeenCalledTimes(2);
+      try {
+        const first = library.generate();
+        expect(parseSpy).toHaveBeenCalledTimes(2);
 
-      expect(second.glyphNames).toEqual(first.glyphNames);
-      expect(second.unicodeMap).toEqual(first.unicodeMap);
-      expect(new Uint8Array(second.fontBuffer)).toEqual(new Uint8Array(first.fontBuffer));
+        const second = library.generate();
+        expect(parseSpy).toHaveBeenCalledTimes(2);
+
+        expect(second.glyphNames).toEqual(first.glyphNames);
+        expect(second.unicodeMap).toEqual(first.unicodeMap);
+        expect(new Uint8Array(second.fontBuffer)).toEqual(new Uint8Array(first.fontBuffer));
+      } finally {
+        vi.useRealTimers();
+      }
 
       parseSpy.mockRestore();
     });
