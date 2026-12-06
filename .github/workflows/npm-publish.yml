@@ -6,7 +6,7 @@ on:
       - main
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   validate:
@@ -35,8 +35,9 @@ jobs:
   release:
     needs: validate
     runs-on: ubuntu-latest
-    outputs:
-      released: ${{ steps.semantic.outputs.released }}
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Generate GitHub app token
         id: generate-token
@@ -59,55 +60,18 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '26'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Release
-        id: semantic
-        env:
-          GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
-        run: |
-          set +e
-          output=$(npx semantic-release 2>&1)
-          exit_code=$?
-          set -e
-
-          echo "$output"
-
-          if echo "$output" | grep -q "Published release"; then
-            echo "released=true" >> $GITHUB_OUTPUT
-          else
-            echo "released=false" >> $GITHUB_OUTPUT
-          fi
-
-          exit $exit_code
-
-  publish:
-    needs: release
-    runs-on: ubuntu-latest
-    if: needs.release.outputs.released == 'true'
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout latest release
-        uses: actions/checkout@v7
-        with:
-          ref: main
-
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: '26'
-          registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
 
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify dependency signatures
+        run: npm audit signatures
+
       - name: Build the package
         run: npm run build
 
-      - name: Publish
-        run: npm publish
+      - name: Release
+        env:
+          GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: npx semantic-release
