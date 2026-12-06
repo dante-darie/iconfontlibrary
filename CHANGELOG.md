@@ -1,3 +1,9 @@
+## [2.0.1](https://github.com/dante-darie/iconfontlibrary/compare/v2.0.0...v2.0.1) (2026-12-06)
+
+### Bug Fixes
+
+* publish to npm from semantic-release ([17f9b7c](https://github.com/dante-darie/iconfontlibrary/commit/17f9b7c01b2c98be28567de7637fd0d08da38c8d))
+
 # [2.0.0](https://github.com/dante-darie/iconfontlibrary/compare/v1.4.1...v2.0.0) (2026-12-06)
 
 ### Bug Fixes
